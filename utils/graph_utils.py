@@ -32,16 +32,26 @@ SERIES_MARKERS = ["o", "s", "^", "D", "v"]
 
 def eval_theory_expr(expr_str, x_vals):
     """
-    사용자가 입력한 수식 문자열(예: '0.5 * 9.8 * x**2')을 안전하게 계산합니다.
+    사용자가 입력한 수식 문자열을 계산하고, 정의역 밖의 결과를 오류로 처리합니다.
     """
     clean_expr = expr_str.strip().replace("^", "**")
     local_env = dict(SAFE_MATH_ENV)
     local_env["x"] = x_vals
-    result = eval(clean_expr, {"__builtins__": None}, local_env)
-    if np.ndim(result) == 0:
-        return np.full_like(x_vals, float(result), dtype=float)
-    return np.array(result, dtype=float)
 
+    try:
+        with np.errstate(divide="raise", invalid="raise", over="raise"):
+            result = eval(clean_expr, {"__builtins__": None}, local_env)
+            result = np.asarray(result, dtype=float)
+
+        if not np.all(np.isfinite(result)):
+            raise ValueError("이론 수식 결과가 유한한 숫자가 아닙니다. 로그의 입력값과 0 나누기를 확인해 주세요.")
+
+    except FloatingPointError as exc:
+        raise ValueError("이론 수식이 정의역을 벗어났습니다. 로그에는 양수 입력이 필요하며 0으로 나눌 수 없습니다.") from exc
+
+    if result.ndim == 0:
+        return np.full_like(x_vals, float(result), dtype=float)
+    return result
 
 def _fit_single_series(x, y, model_type):
     """
