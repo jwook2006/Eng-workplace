@@ -6,23 +6,25 @@ from utils.doc_utils import build_markdown_report, build_html_report
 st.set_page_config(page_title="보고서 빌더", page_icon="🗂️", layout="wide")
 
 st.title("🗂️ 실험 보고서 & 포트폴리오 빌더")
-st.caption("워크스페이스 전체 모듈(그래프 피팅 · 공학 계산 · FFT · ODE 시뮬레이션) 결과를 자동 연동해 보고서를 생성합니다.")
+st.caption("워크스페이스 전체 모듈(그래프 피팅 · 공학 계산 · FFT · PID 제어 · Bode · 상태공간 ODE) 결과를 연동해 보고서를 생성합니다.")
 st.divider()
 
 saved_analysis = st.session_state.get("latest_analysis")
 saved_stat = st.session_state.get("latest_stat")
 saved_prop = st.session_state.get("latest_prop")
 saved_fft = st.session_state.get("latest_fft")
-saved_ode = st.session_state.get("latest_ode")
+saved_pid = st.session_state.get("latest_pid")
+saved_bode = st.session_state.get("latest_bode")
+saved_ss = st.session_state.get("latest_ss")
 
 col1, col2 = st.columns([1, 1.2], gap="large")
 
 with col1:
     st.subheader("1. 연동 데이터 선택 및 보고서 입력")
 
-    any_linked = any([saved_analysis, saved_stat, saved_prop, saved_fft, saved_ode])
+    any_linked = any([saved_analysis, saved_stat, saved_prop, saved_fft, saved_pid, saved_bode, saved_ss])
     if not any_linked:
-        st.info("💡 다른 페이지(그래프 분석기, 공학 계산기, 신호 및 시뮬레이션)에서 분석을 실행하면 결과와 그래프가 자동으로 이곳에 연동됩니다.")
+        st.info("💡 다른 페이지에서 분석을 실행하거나 시뮬레이터에서 '보고서 빌더로 전송' 버튼을 누르면 이곳에 연동됩니다.")
 
     use_linked = False
     include_raw_table = False
@@ -44,44 +46,56 @@ with col1:
     if saved_fft:
         use_fft = st.checkbox(f"FFT 스펙트럼 분석 포함 ({saved_fft['title']}, 지배 주파수 {saved_fft['top_freq']})", value=True)
 
-    use_ode = False
-    if saved_ode:
-        use_ode = st.checkbox(f"ODE 시뮬레이션 포함 ({saved_ode['sys_name']}, ζ={saved_ode['zeta']})", value=True)
+    use_pid = False
+    if saved_pid:
+        use_pid = st.checkbox(f"PID 폐루프 제어 포함 ({saved_pid['plant_name']})", value=True)
+
+    use_bode = False
+    if saved_bode:
+        use_bode = st.checkbox(f"전달함수 Bode · 안정도 포함 ({saved_bode['stability'].split(' ')[0]})", value=True)
+
+    use_ss = False
+    if saved_ss:
+        use_ss = st.checkbox(f"상태공간 ODE 시뮬레이션 포함 ({saved_ss['title']})", value=True)
 
     st.divider()
 
     if saved_analysis and use_linked:
         default_title = saved_analysis["title"]
+    elif saved_pid and use_pid:
+        default_title = f"{saved_pid['plant_name']} PID 제어 응답 보고서"
+    elif saved_bode and use_bode:
+        default_title = "전달함수 주파수 응답(Bode) 및 안정도 해석 보고서"
+    elif saved_ss and use_ss:
+        default_title = f"{saved_ss['title']} 시뮬레이션 보고서"
     elif saved_fft and use_fft:
         default_title = saved_fft["title"]
-    elif saved_ode and use_ode:
-        default_title = f"{saved_ode['sys_name']} 응답 해석 보고서"
     else:
-        default_title = "공학 실험 및 시뮬레이션 결과 보고서"
+        default_title = "공학 실험 및 제어·동역학 시뮬레이션 결과 보고서"
 
     rep_title = st.text_input("보고서 제목", value=default_title)
 
     mc1, mc2, mc3 = st.columns(3)
     with mc1:
-        course = st.text_input("과목 / 분반", value="일반물리학실험 I")
+        course = st.text_input("과목 / 분반", value="제어공학 및 시스템 시뮬레이션")
     with mc2:
         author = st.text_input("작성자 (학번/이름)", value="20260000 홍길동")
     with mc3:
         exp_date = st.date_input("실험 일자", value=date.today())
 
     objective = st.text_area(
-        "1. 실험 목적",
-        value="실험 및 수치 시뮬레이션을 통해 물리 시스템의 정적·동적 특성을 규명하고, 이론 모델과 비교하여 오차 원인을 분석한다.",
+        "1. 실험 및 시뮬레이션 목적",
+        value="동적 시스템의 전달함수 및 상태방정식 모델을 구성하고, 폐루프 PID 제어기 튜닝과 주파수 응답(Bode) 해석을 통해 시스템의 안정성과 과도·정상상태 성능을 검증한다.",
         height=85,
     )
     equipment = st.text_area(
-        "2. 실험 장비 및 방법",
-        value="측정 센서 및 데이터 수집 장치를 통해 시계열 데이터를 확보하고, 비선형 회귀 피팅, FFT 주파수 분석 및 수치 적분 시뮬레이션을 수행하였다.",
+        "2. 시스템 모델 및 해석 방법",
+        value="4차 룽게-쿠타(RK4/RK45) 수치 적분 엔진과 고속 푸리에 변환(FFT), 복소 평면(S-Plane) 극점·영점 해석을 활용하여 시간 영역 및 주파수 영역 응답을 분석하였다.",
         height=85,
     )
     discussion = st.text_area(
-        "4. 결과 분석 및 고찰 (오차 원인, 개선 방안 등)",
-        placeholder="예: 감쇠비 ζ가 1보다 작아 부족감쇠 진동 거동을 보였으며, 샘플링 간격과 외부 마찰로 인해 이론 고유진동수 대비 소폭의 차이가 발생하였다...",
+        "4. 결과 분석 및 고찰 (제어 성능, 안정도 여유, 오차 원인 등)",
+        placeholder="예: 비례 게인 Kp 증가에 따라 상승시간은 단축되었으나 오버슈트가 증가하였으며, 미분 게인 Kd 추가를 통해 감쇠비를 높여 정착시간을 개선하였다...",
         height=140,
     )
 
@@ -104,13 +118,33 @@ with col2:
     active_stat = saved_stat if (saved_stat and use_stat) else None
     active_prop = saved_prop if (saved_prop and use_prop) else None
     active_fft = saved_fft if (saved_fft and use_fft) else None
-    active_ode = saved_ode if (saved_ode and use_ode) else None
+    active_pid = saved_pid if (saved_pid and use_pid) else None
+    active_bode = saved_bode if (saved_bode and use_bode) else None
+    active_ss = saved_ss if (saved_ss and use_ss) else None
 
     md_text = build_markdown_report(
-        meta_info, active_analysis, notes_info, active_stat, active_prop, include_raw_table, active_fft, active_ode
+        meta_info,
+        active_analysis,
+        notes_info,
+        active_stat,
+        active_prop,
+        include_raw_table,
+        active_fft,
+        active_pid,
+        active_bode,
+        active_ss,
     )
     html_text = build_html_report(
-        meta_info, active_analysis, notes_info, active_stat, active_prop, include_raw_table, active_fft, active_ode
+        meta_info,
+        active_analysis,
+        notes_info,
+        active_stat,
+        active_prop,
+        include_raw_table,
+        active_fft,
+        active_pid,
+        active_bode,
+        active_ss,
     )
 
     safe_filename = rep_title.strip().replace(" ", "_") or "experiment_report"

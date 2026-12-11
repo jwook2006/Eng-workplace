@@ -5,9 +5,6 @@ from datetime import date
 
 
 def fig_to_base64(fig) -> str:
-    """
-    Matplotlib Figure 객체를 PNG Base64 문자열로 변환합니다.
-    """
     if fig is None:
         return ""
     buf = io.BytesIO()
@@ -24,11 +21,10 @@ def build_markdown_report(
     prop_data: dict | None = None,
     include_raw_table: bool = False,
     fft_data: dict | None = None,
-    ode_data: dict | None = None,
+    pid_data: dict | None = None,
+    bode_data: dict | None = None,
+    ss_data: dict | None = None,
 ) -> str:
-    """
-    실험 메타정보, 피팅 결과, 통계/오차 전파, FFT/ODE 시뮬레이션 결과, 고찰 메모를 Markdown으로 조립합니다.
-    """
     lines = [
         f"# {meta.get('title', '물리학 · 공학 실험 보고서')}",
         "",
@@ -117,13 +113,33 @@ def build_markdown_report(
                 lines.append(f"| {p['순위']} | {p['주파수 (Hz)']} | {p['진폭 (Amplitude)']} | {p.get('주기 (s)', '-')} |")
         lines.append("")
 
-    if ode_data:
+    if pid_data:
         has_any_result = True
         lines.extend([
-            f"### 2차 시스템 ODE 시뮬레이션 — {ode_data.get('sys_name', '')}",
-            f"- **시스템 파라미터:** `{ode_data.get('params', '-')}`",
-            f"- **고유각진동수 ($\\omega_n$) / 고유진동수 ($f_n$):** `{ode_data.get('wn', '-')} rad/s` / `{ode_data.get('fn', '-')} Hz`",
-            f"- **감쇠비 ($\\zeta$) 및 감쇠 상태:** `{ode_data.get('zeta', '-')}` — {ode_data.get('regime', '-')}",
+            f"### PID 폐루프 제어 시뮬레이션 — {pid_data.get('plant_name', '')}",
+            f"- **제어기 설정:** `{pid_data.get('controller', '-')}`",
+            f"- **기준 입력 (Reference):** `{pid_data.get('ref_type', '-')}`",
+            f"- **과도·정상상태 성능:** 최대 오버슈트 `{pid_data.get('overshoot', '-')}`, 상승시간 `{pid_data.get('rise_time', '-')}`, 정착시간 `{pid_data.get('settling_time', '-')}`, 정상상태 오차 `{pid_data.get('ss_error', '-')}`",
+            "",
+        ])
+
+    if bode_data:
+        has_any_result = True
+        lines.extend([
+            "### 전달함수 주파수 응답 (Bode) 및 안정도 분석",
+            f"- **전달함수 계수:** `{bode_data.get('tf_str', '-')}`",
+            f"- **안정성 판별:** **{bode_data.get('stability', '-')}**",
+            f"- **극점 (Poles) / 영점 (Zeros):** `{bode_data.get('poles', '-')}` / `{bode_data.get('zeros', '-')}`",
+            f"- **이득 여유 (GM) / 위상 여유 (PM):** `{bode_data.get('gm_db', '-')}` / `{bode_data.get('pm_deg', '-')}`",
+            "",
+        ])
+
+    if ss_data:
+        has_any_result = True
+        lines.extend([
+            f"### 다변수 상태공간 ODE 시뮬레이션 — {ss_data.get('title', '')} ({ss_data.get('dim', '-')}차원)",
+            f"- **상태방정식:** `{ss_data.get('equations', '-')}`",
+            f"- **시스템 상수:** `{ss_data.get('params', '-')}`",
             "",
         ])
 
@@ -147,11 +163,10 @@ def build_html_report(
     prop_data: dict | None = None,
     include_raw_table: bool = False,
     fft_data: dict | None = None,
-    ode_data: dict | None = None,
+    pid_data: dict | None = None,
+    bode_data: dict | None = None,
+    ss_data: dict | None = None,
 ) -> str:
-    """
-    모든 분석 그래프와 통계/오차/시뮬레이션 표가 내장된 인쇄 최적화 단일 HTML 보고서를 생성합니다.
-    """
     title = html.escape(meta.get("title", "물리학 · 공학 실험 보고서"))
     exp_date = html.escape(str(meta.get("exp_date", date.today())))
     author = html.escape(meta.get("author", "-"))
@@ -252,20 +267,57 @@ def build_html_report(
             """)
             fig_idx += 1
 
-    if ode_data:
-        sys_name = html.escape(str(ode_data.get("sys_name", "2차 동적 시스템")))
-        o_rows = [
-            f"<tr><th>시스템 파라미터</th><td><code>{html.escape(str(ode_data.get('params', '-')))}</code></td></tr>",
-            f"<tr><th>고유각진동수 (ω_n) / 고유진동수 (f_n)</th><td>{ode_data.get('wn', '-')} rad/s / {ode_data.get('fn', '-')} Hz</td></tr>",
-            f"<tr><th>감쇠비 (ζ) 및 상태 판정</th><td><strong>{ode_data.get('zeta', '-')}</strong> ({html.escape(str(ode_data.get('regime', '-')))})</td></tr>",
+    if pid_data:
+        p_name = html.escape(str(pid_data.get("plant_name", "폐루프 제어 시스템")))
+        pid_rows = [
+            f"<tr><th>제어기 설정</th><td><code>{html.escape(str(pid_data.get('controller', '-')))}</code></td></tr>",
+            f"<tr><th>목표 입력 파형</th><td>{html.escape(str(pid_data.get('ref_type', '-')))}</td></tr>",
+            f"<tr><th>최대 오버슈트 / 상승시간</th><td>{html.escape(str(pid_data.get('overshoot', '-')))} / {html.escape(str(pid_data.get('rise_time', '-')))}</td></tr>",
+            f"<tr><th>정착시간 / 정상상태 오차</th><td>{html.escape(str(pid_data.get('settling_time', '-')))} / {html.escape(str(pid_data.get('ss_error', '-')))}</td></tr>",
         ]
-        sections_html.append(f"<h3>2차 시스템 ODE 시뮬레이션 — {sys_name}</h3><table class='result-table'>{''.join(o_rows)}</table>")
+        sections_html.append(f"<h3>PID 폐루프 제어 시뮬레이션 — {p_name}</h3><table class='result-table'>{''.join(pid_rows)}</table>")
 
-        if ode_data.get("fig_b64"):
+        if pid_data.get("fig_b64"):
             sections_html.append(f"""
             <div class="graph-box">
-                <img src="data:image/png;base64,{ode_data['fig_b64']}" alt="ODE 응답 그래프" />
-                <p class="caption">[그림 {fig_idx}] {sys_name} 시간 응답 및 위상 평면 궤적</p>
+                <img src="data:image/png;base64,{pid_data['fig_b64']}" alt="PID 제어 Scope 응답" />
+                <p class="caption">[그림 {fig_idx}] {p_name} 폐루프 시간 응답 및 제어 입력 파형</p>
+            </div>
+            """)
+            fig_idx += 1
+
+    if bode_data:
+        b_rows = [
+            f"<tr><th>전달함수 계수</th><td><code>{html.escape(str(bode_data.get('tf_str', '-')))}</code></td></tr>",
+            f"<tr><th>안정성 판별</th><td><strong>{html.escape(str(bode_data.get('stability', '-')))}</strong></td></tr>",
+            f"<tr><th>극점 (Poles) / 영점 (Zeros)</th><td><code>{html.escape(str(bode_data.get('poles', '-')))}</code> / <code>{html.escape(str(bode_data.get('zeros', '-')))}</code></td></tr>",
+            f"<tr><th>이득 여유 / 위상 여유</th><td>{html.escape(str(bode_data.get('gm_db', '-')))} / {html.escape(str(bode_data.get('pm_deg', '-')))}</td></tr>",
+        ]
+        sections_html.append(f"<h3>전달함수 주파수 응답 (Bode) 및 안정도 분석</h3><table class='result-table'>{''.join(b_rows)}</table>")
+
+        if bode_data.get("fig_b64"):
+            sections_html.append(f"""
+            <div class="graph-box">
+                <img src="data:image/png;base64,{bode_data['fig_b64']}" alt="Bode 및 Pole-Zero 플롯" />
+                <p class="caption">[그림 {fig_idx}] 전달함수 보데(Bode) 선도 및 S-평면 극점·영점 배치도</p>
+            </div>
+            """)
+            fig_idx += 1
+
+    if ss_data:
+        ss_title = html.escape(str(ss_data.get("title", "상태공간 ODE 시뮬레이션")))
+        ss_rows = [
+            f"<tr><th>상태공간 차원</th><td>{ss_data.get('dim', '-')} 차원 연립 ODE</td></tr>",
+            f"<tr><th>상태방정식</th><td><code>{html.escape(str(ss_data.get('equations', '-')))}</code></td></tr>",
+            f"<tr><th>파라미터 상수</th><td><code>{html.escape(str(ss_data.get('params', '-')))}</code></td></tr>",
+        ]
+        sections_html.append(f"<h3>다변수 상태공간 ODE 시뮬레이션 — {ss_title}</h3><table class='result-table'>{''.join(ss_rows)}</table>")
+
+        if ss_data.get("fig_b64"):
+            sections_html.append(f"""
+            <div class="graph-box">
+                <img src="data:image/png;base64,{ss_data['fig_b64']}" alt="상태공간 응답 그래프" />
+                <p class="caption">[그림 {fig_idx}] {ss_title} 상태변수 시간 응답 및 위상 궤적</p>
             </div>
             """)
             fig_idx += 1
