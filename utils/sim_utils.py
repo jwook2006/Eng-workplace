@@ -266,6 +266,7 @@ def simulate_pid_closed_loop(
     e_arr = np.zeros(n_steps)
 
     integral_err = 0.0
+    integral_limit = u_limit / max(abs(ki), 1e-12)
     prev_y = plant_output(x_state)
     step_t = 0.2 if ref_type != "정현파 (Sine Tracking)" else 0.0
 
@@ -284,8 +285,11 @@ def simulate_pid_closed_loop(
 
             # Anti-windup (클램핑 방식: 포화 상태가 아니고 오차 방향이 포화를 가중시키지 않을 때만 적분)
             if abs(u_unsat) < u_limit or (u_unsat * err < 0):
-                integral_err += err * dt
-
+                integral_err = float(np.clip(
+                    integral_err + err * dt,
+                    -integral_limit,
+                    integral_limit,
+                ))
         # 외란은 시뮬레이션 절반 시점 이후 인가
         d_val = disturbance if t >= (t_max * 0.5) else 0.0
         u_eff = u_raw + d_val
@@ -302,6 +306,8 @@ def simulate_pid_closed_loop(
             k3 = plant_deriv(t + 0.5 * dt, x_state + 0.5 * dt * k2, u_eff)
             k4 = plant_deriv(t + dt, x_state + dt * k3, u_eff)
             x_state = x_state + (dt / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
+            if not np.all(np.isfinite(x_state)):
+                raise RuntimeError("시뮬레이션 상태가 발산했습니다. Kp, Ki, Kd 또는 시뮬레이션 조건을 낮춰 주세요.")
 
     metrics = _compute_step_metrics(t_arr, y_arr, r_arr, step_time=step_t) if ref_type == "계단 입력 (Step)" else {
         "overshoot": None,
@@ -360,11 +366,12 @@ def analyze_transfer_function(num: list[float], den: list[float], w_min_exp: flo
     # 앞자리 0 제거
     num_clean = list(np.trim_zeros(num, "f")) or [0.0]
     den_clean = list(np.trim_zeros(den, "f"))
+
+    if not np.all(np.isfinite(num_clean + den_clean)):
+        raise ValueError("분자와 분모 계수는 모두 유한한 숫자여야 합니다.")
+
     if not den_clean or all(abs(c) < 1e-12 for c in den_clean):
         raise ValueError("분모 다항식 계수가 모두 0일 수 없습니다.")
-    if len(num_clean) > len(den_clean):
-        raise ValueError("비인과(Improper) 시스템입니다. 분자 차수는 분모 차수 이하여야 합니다.")
-
     sys = TransferFunction(num_clean, den_clean)
     zeros, poles, gain = tf2zpk(num_clean, den_clean)
 

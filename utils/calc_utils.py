@@ -155,7 +155,89 @@ def analyze_repeated_measurements(data, theory_val=None) -> dict:
         "rel_std_percent": rel_std_percent,
         "error_rate": error_rate,
     }
+def _finite_real(value, label: str) -> float:
+    """SymPy 계산 결과가 유한한 실수인지 확인하고 float로 변환합니다."""
+    numeric = sp.N(value)
+    if numeric.is_real is not True or numeric.is_finite is not True:
+        raise ValueError(f"{label}이(가) 유한한 실수가 아닙니다. 0으로 나누었거나 정의역을 벗어났는지 확인해 주세요.")
+    return float(numeric)
 
+
+def propagate_error(expr_str: str, variables: dict) -> dict:
+    """
+    간접 측정 수식(expr_str)과 각 변수의 (측정값, 불확도) 딕셔너리를 받아
+    편미분 기반 오차 전파(표준 불확도)를 계산합니다.
+    """
+    clean_expr = expr_str.strip().replace("^", "**")
+    if not clean_expr:
+        raise ValueError("수식을 입력해 주세요.")
+    if not variables:
+        raise ValueError("최소 1개 이상의 변수가 필요합니다.")
+
+    sym_map = {name: sp.Symbol(name) for name in variables}
+    local_dict = {
+        **sym_map,
+        "pi": sp.pi,
+        "e": sp.E,
+        "sin": sp.sin,
+        "cos": sp.cos,
+        "tan": sp.tan,
+        "exp": sp.exp,
+        "log": sp.log,
+        "sqrt": sp.sqrt,
+    }
+
+    expr = sp.sympify(clean_expr, locals=local_dict)
+    subs_val = {sym_map[k]: float(v[0]) for k, v in variables.items()}
+
+    # 기존: nominal_val = float(expr.evalf(subs=subs_val))
+    nominal_val = _finite_real(expr.evalf(subs=subs_val), "계산 결과")
+
+    variance_sum = 0.0
+    contributions = []
+
+    for name, (val, err) in variables.items():
+        sym = sym_map[name]
+        partial_expr = sp.diff(expr, sym)
+
+        # 기존: partial_val = float(partial_expr.evalf(subs=subs_val))
+        partial_val = _finite_real(
+            partial_expr.evalf(subs=subs_val),
+            f"{name}에 대한 편미분 값",
+        )
+
+        err_val = float(err)
+        if not math.isfinite(err_val) or err_val < 0:
+            raise ValueError(f"{name}의 불확도는 0 이상의 유한한 숫자여야 합니다.")
+
+        term = partial_val * err_val
+        if not math.isfinite(term):
+            raise ValueError("오차 기여분이 유한한 값이 아닙니다. 입력값과 수식을 확인해 주세요.")
+
+        term_sq = term**2
+        variance_sum += term_sq
+        contributions.append({
+            "변수": name,
+            "편미분 식": str(partial_expr),
+            "편미분 값": partial_val,
+            "오차 기여분 (Δf_i)": abs(term),
+            "기여 비중 (%)": 0.0,
+            "_sq": term_sq,
+        })
+
+    total_err = math.sqrt(variance_sum)
+    rel_err_percent = (total_err / abs(nominal_val) * 100.0) if nominal_val != 0 else None
+
+    for item in contributions:
+        item["기여 비중 (%)"] = (item["_sq"] / variance_sum * 100.0) if variance_sum > 0 else 0.0
+        del item["_sq"]
+
+    return {
+        "nominal": nominal_val,
+        "uncertainty": total_err,
+        "rel_error_percent": rel_err_percent,
+        "contributions": contributions,
+    }
 def propagate_error(expr_str: str, variables: dict) -> dict:
     """
     간접 측정 수식(expr_str)과 각 변수의 (측정값, 불확도) 딕셔너리를 받아
